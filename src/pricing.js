@@ -1,0 +1,47 @@
+// 价格表：美元 / 百万 token。可在 config.json 的 pricing 中覆盖或追加。
+// match 为模型名中的关键字（小写，按顺序匹配，先命中先用）。
+const DEFAULT_PRICING = [
+  // Claude（官方 API 价格，缓存写入按 1.25× 输入价计）
+  { match: 'opus-5-5', label: 'Opus 5.5', input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  { match: 'opus-5', label: 'Opus 5', input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  { match: 'opus-4', label: 'Opus 4.x', input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  { match: 'sonnet-5', label: 'Sonnet 5.x', input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  { match: 'sonnet', label: 'Sonnet', input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  { match: 'haiku-5', label: 'Haiku 5.5', input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  { match: 'haiku', label: 'Haiku', input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+  { match: 'fable', label: 'Fable', input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+  // OpenAI / Codex（估算价，可在配置中修改）
+  { match: 'gpt-6', label: 'GPT-6.x', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
+  { match: 'gpt-5', label: 'GPT-5.x', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
+  { match: 'gpt', label: 'GPT', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
+  // Gemini / Antigravity（按本机账本反推：Hydrogen 约 $1.5 / $7.5）
+  { match: 'hydrogen', label: 'Gemini 4 Hydrogen', input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 1.5 },
+  { match: 'gemini', label: 'Gemini', input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 1.5 },
+  { match: '', label: '其他', input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+];
+
+function makePricer(overrides) {
+  const table = [...(overrides || []), ...DEFAULT_PRICING];
+  const memo = new Map();
+  function find(model) {
+    const m = String(model || '').toLowerCase();
+    if (memo.has(m)) return memo.get(m);
+    const p = table.find((r) => m.includes(r.match)) || DEFAULT_PRICING[DEFAULT_PRICING.length - 1];
+    memo.set(m, p);
+    return p;
+  }
+  function cost(ev) {
+    const p = find(ev.m);
+    return (
+      (ev.i * p.input + ev.o * p.output + ev.cr * p.cacheRead + ev.cw * p.cacheWrite) / 1e6
+    );
+  }
+  // 缓存命中节省的钱：如果这些缓存读按原价输入计费要多花多少
+  function cacheSaving(ev) {
+    const p = find(ev.m);
+    return (ev.cr * (p.input - p.cacheRead)) / 1e6;
+  }
+  return { find, cost, cacheSaving };
+}
+
+module.exports = { makePricer, DEFAULT_PRICING };

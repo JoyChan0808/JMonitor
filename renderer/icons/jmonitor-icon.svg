@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- 高级时尚冷调同色系极光蓝紫渐变（冰铂白 → 冰川青蓝 → 电光钴蓝 → 深邃靛紫） -->
+    <linearGradient id="gTop" x1="12%" y1="12%" x2="88%" y2="62%">
+      <stop offset="0%" stop-color="#DDF4FF"/>
+      <stop offset="42%" stop-color="#6DD5FF"/>
+      <stop offset="100%" stop-color="#3488FF"/>
+    </linearGradient>
+    <linearGradient id="gRight" x1="86%" y1="30%" x2="22%" y2="94%">
+      <stop offset="0%" stop-color="#4EB3FF"/>
+      <stop offset="50%" stop-color="#2568F2"/>
+      <stop offset="100%" stop-color="#1E3FD6"/>
+    </linearGradient>
+    <linearGradient id="gLeft" x1="22%" y1="90%" x2="56%" y2="12%">
+      <stop offset="0%" stop-color="#3E2FD6"/>
+      <stop offset="50%" stop-color="#6658F5"/>
+      <stop offset="100%" stop-color="#9B9BFF"/>
+    </linearGradient>
+
+    <radialGradient id="sheen" cx="38%" cy="26%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 中心发光微星（极克制，呼应 Claude/Gemini 星芒感，可去掉也可保留） -->
+    <linearGradient id="coreDot" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#A8DBFF"/>
+    </linearGradient>
+
+    <clipPath id="outerCircle">
+      <circle cx="512" cy="512" r="422"/>
+    </clipPath>
+
+    <mask id="apertureMask">
+      <rect width="1024" height="1024" fill="white"/>
+      <!-- 中心洁净光圈负空间（r=194 与 48px 切线外沿精确相切，零台阶！） -->
+      <circle cx="512" cy="512" r="194" fill="black"/>
+      <!-- 三条绝对等宽 48px 切线负空间通道 -->
+      <g stroke="black" stroke-width="48" stroke-linecap="butt" fill="none">
+        <path d="M 512 342 C 636 342, 756 392, 945 505"/>
+        <path d="M 512 342 C 636 342, 756 392, 945 505" transform="rotate(120 512 512)"/>
+        <path d="M 512 342 C 636 342, 756 392, 945 505" transform="rotate(240 512 512)"/>
+      </g>
+    </mask>
+  </defs>
+
+  <!-- 精密三叶流体光圈（外圆绝对光滑 + 等宽切割负空间 + 三色柔光，无底框、无字母） -->
+  <g clip-path="url(#outerCircle)" mask="url(#apertureMask)">
+    <path d="M 364.78 597 C 302.78 489.61, 286.08 360.69, 289.44 140.51 A 433.06 433.06 0 0 1 945 505 C 756 392, 636 342, 512 342 L 512 512 Z" fill="url(#gTop)"/>
+    <path d="M 512 342 C 636 342, 756 392, 945 505 A 433.06 433.06 0 0 1 301.56 890.49 C 493.92 783.31, 597.22 704.39, 659.22 597 L 512 512 Z" fill="url(#gRight)"/>
+    <path d="M 659.22 597 C 597.22 704.39, 493.92 783.31, 301.56 890.49 A 433.06 433.06 0 0 1 289.44 140.51 C 286.08 360.69, 302.78 489.61, 364.78 597 L 512 512 Z" fill="url(#gLeft)"/>
+    <circle cx="512" cy="512" r="422" fill="url(#sheen)"/>
+  </g>
+</svg>

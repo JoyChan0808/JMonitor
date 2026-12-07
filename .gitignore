@@ -1,0 +1,10 @@
+node_modules/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+dist/
+config.json
+scan-cache.json
+quota-cache.json
+claude-rate.json

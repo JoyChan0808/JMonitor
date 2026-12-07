@@ -1,0 +1,15 @@
+{
+  "name": "jmonitor",
+  "version": "1.1.0",
+  "description": "AI 用量实时监控：Claude / Codex / Gemini (Antigravity)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "scan": "node tools/scan-test.js",
+    "build:exe": "powershell -ExecutionPolicy Bypass -File tools/build-exe.ps1"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0"
+  }
+}

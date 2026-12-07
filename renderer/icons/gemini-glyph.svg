@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <!-- 核心蓝底 -->
+    <radialGradient id="g-blue" cx="72%" cy="50%" r="65%">
+      <stop offset="0%" stop-color="#4E95FF"/>
+      <stop offset="55%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </radialGradient>
+    <!-- 顶部珊瑚红 -->
+    <radialGradient id="g-red" cx="50%" cy="6%" r="54%">
+      <stop offset="0%" stop-color="#FF5A4E"/>
+      <stop offset="45%" stop-color="#EA4335" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#EA4335" stop-opacity="0"/>
+    </radialGradient>
+    <!-- 左侧暖黄 -->
+    <radialGradient id="g-yellow" cx="6%" cy="50%" r="54%">
+      <stop offset="0%" stop-color="#FFD43B"/>
+      <stop offset="48%" stop-color="#FBBC04" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#FBBC04" stop-opacity="0"/>
+    </radialGradient>
+    <!-- 底部翠绿 -->
+    <radialGradient id="g-green" cx="50%" cy="94%" r="54%">
+      <stop offset="0%" stop-color="#34D369"/>
+      <stop offset="48%" stop-color="#34A853" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#34A853" stop-opacity="0"/>
+    </radialGradient>
+    <!-- 经典 Gemini 四芒星轮廓 -->
+    <clipPath id="star">
+      <path d="M32 3 C33.5 19.5 44.5 30.5 61 32 C44.5 33.5 33.5 44.5 32 61 C30.5 44.5 19.5 33.5 3 32 C19.5 30.5 30.5 19.5 32 3 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#star)">
+    <rect width="64" height="64" fill="url(#g-blue)"/>
+    <rect width="64" height="64" fill="url(#g-red)"/>
+    <rect width="64" height="64" fill="url(#g-yellow)"/>
+    <rect width="64" height="64" fill="url(#g-green)"/>
+  </g>
+</svg>
