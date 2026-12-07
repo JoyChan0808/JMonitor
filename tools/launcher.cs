@@ -5,23 +5,24 @@ using System.Reflection;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("JMonitor")]
-[assembly: AssemblyDescription("JMonitor · AI 用量实时监控")]
+[assembly: AssemblyDescription("JMonitor AI Usage Monitor")]
 [assembly: AssemblyProduct("JMonitor")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 static class Program
 {
     static string FindProjectDir(string start)
     {
         if (string.IsNullOrEmpty(start)) return null;
-        var dir = new DirectoryInfo(start);
+        var dir = new DirectoryInfo(start.TrimEnd('\\', '/'));
         for (int i = 0; i < 5 && dir != null; i++, dir = dir.Parent)
         {
-            string electron = Path.Combine(dir.FullName, @"node_modules\electron\dist\electron.exe");
-            string pkg = Path.Combine(dir.FullName, "package.json");
+            string full = dir.FullName.TrimEnd('\\', '/');
+            string electron = Path.Combine(full, @"node_modules\electron\dist\electron.exe");
+            string pkg = Path.Combine(full, "package.json");
             if (File.Exists(electron) && File.Exists(pkg))
-                return dir.FullName;
+                return full;
         }
         return null;
     }
@@ -35,7 +36,7 @@ static class Program
         if (dir == null)
         {
             MessageBox.Show(
-                "未找到 Electron 运行环境，请先在项目根目录执行 npm install。",
+                "\u672a\u627e\u5230 Electron \u8fd0\u884c\u73af\u5883\uff0c\u8bf7\u5148\u5728\u9879\u76ee\u6839\u76ee\u5f55\u6267\u884c npm install\u3002",
                 "JMonitor",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning
@@ -47,7 +48,7 @@ static class Program
         var psi = new ProcessStartInfo
         {
             FileName = electron,
-            Arguments = "\"" + dir + "\"",
+            Arguments = ".",
             WorkingDirectory = dir,
             UseShellExecute = false
         };
