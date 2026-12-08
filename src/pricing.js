@@ -32,8 +32,12 @@ function makePricer(overrides) {
   }
   function cost(ev) {
     const p = find(ev.m);
+    const cw = ev.cw || 0;
+    const cw1 = Math.min(cw, ev.cw1 || 0);
+    const cw5 = Math.max(0, cw - cw1);
+    const cw1Price = p.cacheWrite1h !== undefined ? p.cacheWrite1h : p.input * 2;
     return (
-      (ev.i * p.input + ev.o * p.output + ev.cr * p.cacheRead + ev.cw * p.cacheWrite) / 1e6
+      (ev.i * p.input + ev.o * p.output + ev.cr * p.cacheRead + cw5 * p.cacheWrite + cw1 * cw1Price) / 1e6
     );
   }
   // 缓存命中节省的钱：如果这些缓存读按原价输入计费要多花多少

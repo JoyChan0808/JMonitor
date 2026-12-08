@@ -102,6 +102,7 @@ function claudeProvider(cfg) {
         o: u.output_tokens || 0,
         cr: u.cache_read_input_tokens || 0,
         cw: u.cache_creation_input_tokens || 0,
+        cw1: u.cache_creation?.ephemeral_1h_input_tokens || 0,
       };
       // 同一条消息会写多行，保留最后一次
       const id = m.id || o.requestId || o.uuid;

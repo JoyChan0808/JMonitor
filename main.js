@@ -17,7 +17,7 @@ if (!gotLock) {
 let win, tray, scanner, config, timer, lastSnap, quota;
 let mini = false;
 const FULL = { width: 1340, height: 920 };
-const MINI = { width: 238, height: 226 };
+const MINI = { width: 266, height: 252 };
 
 function dataDir() {
   return app.getPath('userData');

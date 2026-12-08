@@ -12,7 +12,7 @@ const DEFAULTS = {
   // 估算额度（美元等值 API 成本）。Claude / 反重力没有本地官方额度数据，
   // 用“校准”按钮输入官方页面显示的百分比即可自动换算。
   limits: {
-    claude: { fiveHourUSD: 38, weeklyUSD: 305 },
+    claude: { fiveHourUSD: 40.8, weeklyUSD: 330 },
     antigravity: { fiveHourUSD: 25, weeklyUSD: 200 },
   },
   // 周额度重置锚点（任一历史重置时刻，ISO 字符串）。为空时按“首次使用起 7 天”分块估算。

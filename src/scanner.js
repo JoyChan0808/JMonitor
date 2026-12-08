@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 
 class Scanner {
   constructor(providers, cacheFile) {

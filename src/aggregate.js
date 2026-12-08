@@ -51,7 +51,7 @@ function estimateWindow(evs, dur, now, anchor) {
   let cur = null;
   for (const e of evs) {
     if (!cur || e.t >= cur.end) {
-      const start = Math.floor(e.t / H) * H;
+      const start = Math.floor(e.t / 60000) * 60000;
       cur = { start, end: start + dur };
     }
   }
