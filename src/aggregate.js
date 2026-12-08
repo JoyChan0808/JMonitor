@@ -20,7 +20,7 @@ function prettyModel(m) {
 }
 
 function blank() {
-  return { tok: 0, i: 0, o: 0, cr: 0, cw: 0, cost: 0, save: 0, n: 0 };
+  return { tok: 0, i: 0, o: 0, cr: 0, cw: 0, cost: 0, qcost: 0, save: 0, n: 0 };
 }
 function add(acc, e) {
   acc.tok += e.i + e.o + e.cr + e.cw;
@@ -29,6 +29,7 @@ function add(acc, e) {
   acc.cr += e.cr;
   acc.cw += e.cw;
   acc.cost += e.cost;
+  acc.qcost += e.qcost != null ? e.qcost : e.cost;
   acc.save += e.save;
   acc.n++;
   return acc;
@@ -76,6 +77,7 @@ function buildSnapshot(raw, cfg, quota = {}) {
   events.sort((a, b) => a.t - b.t);
   for (const e of events) {
     e.cost = pricer.cost(e);
+    e.qcost = pricer.quotaCost ? pricer.quotaCost(e) : e.cost;
     e.save = pricer.cacheSaving(e);
   }
 
@@ -178,31 +180,87 @@ function buildSnapshot(raw, cfg, quota = {}) {
     // 重置卡：标记之后才重新计算估算窗口
     const resetMark = Date.parse(cfg.resetMarks?.[id] || '') || null;
     const estEvs = resetMark ? evs.filter((e) => e.t >= resetMark) : evs;
+    const ch = id === 'claude' ? quota.claudeHistory : null;
     if (!five) {
       const w = estimateWindow(estEvs, 5 * H, now, null);
-      const used = w.active ? sumRange(estEvs, w.start, now) : blank();
-      five = {
-        pct: lim.fiveHourUSD ? (used.cost / lim.fiveHourUSD) * 100 : 0,
-        resetAt: w.active ? w.end : null,
-        start: w.start,
-        tokens: used.tok,
-        cost: used.cost,
-        official: false,
-        limitUSD: lim.fiveHourUSD,
-      };
+      let anchored = false;
+      if (ch && ch.fh != null && (!resetMark || resetMark <= ch.t)) {
+        let winStart = null;
+        if (ch.winStartFh === 0) {
+          const firstEv = estEvs.find((e) => e.t >= ch.winStartT - 60000);
+          if (firstEv) {
+            winStart = firstEv.t - ch.winStartT <= 5 * 60000
+              ? Math.floor(ch.winStartT / 60000) * 60000
+              : Math.floor(firstEv.t / 60000) * 60000;
+          }
+        } else {
+          winStart = w.active && w.start <= ch.t && ch.t < w.end ? w.start : Math.floor(ch.winStartT / 60000) * 60000;
+        }
+        if (winStart && now < winStart + 5 * H && ch.t >= winStart - 60000) {
+          const used = sumRange(estEvs, winStart, now);
+          const delta = sumRange(estEvs, ch.t + 1, now);
+          const pct = Math.min(100, ch.fh + (lim.fiveHourUSD ? (delta.qcost / lim.fiveHourUSD) * 100 : 0));
+          five = {
+            pct,
+            resetAt: winStart + 5 * H,
+            start: winStart,
+            tokens: used.tok,
+            cost: used.cost,
+            qcost: used.qcost,
+            anchor: { t: ch.t, pct: ch.fh, deltaQCost: delta.qcost },
+            anchorAt: ch.t,
+            source: ch.source,
+            official: false,
+            limitUSD: lim.fiveHourUSD,
+          };
+          anchored = true;
+        }
+      }
+      if (!anchored) {
+        const used = w.active ? sumRange(estEvs, w.start, now) : blank();
+        five = {
+          pct: lim.fiveHourUSD ? (used.qcost / lim.fiveHourUSD) * 100 : 0,
+          resetAt: w.active ? w.end : null,
+          start: w.start,
+          tokens: used.tok,
+          cost: used.cost,
+          qcost: used.qcost,
+          official: false,
+          limitUSD: lim.fiveHourUSD,
+        };
+      }
     }
     if (!wk) {
       const w = estimateWindow(estEvs, 7 * D, now, cfg.weeklyAnchor?.[id]);
       const used = w.active ? sumRange(estEvs, w.start, now) : blank();
-      wk = {
-        pct: lim.weeklyUSD ? (used.cost / lim.weeklyUSD) * 100 : 0,
-        resetAt: w.active ? w.end : null,
-        start: w.start,
-        tokens: used.tok,
-        cost: used.cost,
-        official: false,
-        limitUSD: lim.weeklyUSD,
-      };
+      if (ch && ch.sd != null && w.active && ch.t >= w.start && ch.t <= now) {
+        const delta = sumRange(estEvs, ch.t + 1, now);
+        const pct = Math.min(100, ch.sd + (lim.weeklyUSD ? (delta.qcost / lim.weeklyUSD) * 100 : 0));
+        wk = {
+          pct,
+          resetAt: w.end,
+          start: w.start,
+          tokens: used.tok,
+          cost: used.cost,
+          qcost: used.qcost,
+          anchor: { t: ch.t, pct: ch.sd, deltaQCost: delta.qcost },
+          anchorAt: ch.t,
+          source: ch.source,
+          official: false,
+          limitUSD: lim.weeklyUSD,
+        };
+      } else {
+        wk = {
+          pct: lim.weeklyUSD ? (used.qcost / lim.weeklyUSD) * 100 : 0,
+          resetAt: w.active ? w.end : null,
+          start: w.start,
+          tokens: used.tok,
+          cost: used.cost,
+          qcost: used.qcost,
+          official: false,
+          limitUSD: lim.weeklyUSD,
+        };
+      }
     }
     const provSess = sessList.filter((s) => s.provider === id);
     providers[id] = {

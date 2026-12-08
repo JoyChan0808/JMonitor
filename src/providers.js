@@ -95,7 +95,9 @@ function claudeProvider(cfg) {
       const m = o.message;
       if (!m.model || m.model === '<synthetic>') return;
       const u = m.usage;
+      const id = m.id || o.requestId || o.uuid;
       const ev = {
+        id: m.id || o.requestId || undefined,
         t: Date.parse(o.timestamp),
         m: m.model,
         i: u.input_tokens || 0,
@@ -105,7 +107,6 @@ function claudeProvider(cfg) {
         cw1: u.cache_creation?.ephemeral_1h_input_tokens || 0,
       };
       // 同一条消息会写多行，保留最后一次
-      const id = m.id || o.requestId || o.uuid;
       if (id && st.ids[id] !== undefined) rec.events[st.ids[id]] = ev;
       else {
         if (id) st.ids[id] = rec.events.length;

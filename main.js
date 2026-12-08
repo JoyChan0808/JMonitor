@@ -40,7 +40,10 @@ async function refresh(force) {
   if (!scanner) return;
   const changed = await scanner.scan((p) => send('progress', p));
   if (changed || force || !lastSnap || Date.now() - lastSnap.now > 20000) {
-    lastSnap = buildSnapshot(scanner.collect(), config.data, config.data.onlineQuota === false ? {} : quota.data);
+    const qData = config.data.onlineQuota === false
+      ? { claude: quota.data.claude, claudeHistory: quota.data.claudeHistory }
+      : quota.data;
+    lastSnap = buildSnapshot(scanner.collect(), config.data, qData);
     lastSnap.quotaInfo = { claudeStatusline: !!quota.data.claude, errors: quota.errors };
     send('snapshot', lastSnap);
     updateTray();
@@ -298,19 +301,29 @@ ipcMain.handle('config:set', (_e, patch) => {
   refresh(true);
   return config.data;
 });
-// 校准：先重扫最新日志，再按官方页面显示的已用百分比反推额度（避免旧快照偏差）
+// 校准：先重扫最新日志，再按官方页面显示的已用百分比反推额度（支持官方锚点 + 增量校准）
 ipcMain.handle('calibrate', async (_e, { provider, window: w, pct }) => {
   if (!pct || pct <= 0) return config.data;
   if (scanner) {
     await scanner.scan();
-    lastSnap = buildSnapshot(scanner.collect(), config.data, config.data.onlineQuota === false ? {} : quota.data);
+    const qData = config.data.onlineQuota === false
+      ? { claude: quota.data.claude, claudeHistory: quota.data.claudeHistory }
+      : quota.data;
+    lastSnap = buildSnapshot(scanner.collect(), config.data, qData);
   }
   if (!lastSnap) return config.data;
   const p = lastSnap.providers[provider];
-  const used = w === 'fiveHour' ? p.fiveHour.cost : p.week.cost;
-  if (!used) return config.data;
+  const slot = w === 'fiveHour' ? p.fiveHour : p.week;
+  let limVal = null;
+  if (slot.anchor && pct > slot.anchor.pct && slot.anchor.deltaQCost > 0) {
+    limVal = slot.anchor.deltaQCost / ((pct - slot.anchor.pct) / 100);
+  } else {
+    const used = slot.qcost != null ? slot.qcost : slot.cost;
+    if (used > 0) limVal = used / (pct / 100);
+  }
+  if (!limVal || !isFinite(limVal)) return config.data;
   const key = w === 'fiveHour' ? 'fiveHourUSD' : 'weeklyUSD';
-  config.update({ limits: { [provider]: { [key]: +(used / (pct / 100)).toFixed(2) } } });
+  config.update({ limits: { [provider]: { [key]: +limVal.toFixed(2) } } });
   await refresh(true);
   return config.data;
 });

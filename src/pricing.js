@@ -1,15 +1,15 @@
 // 价格表：美元 / 百万 token。可在 config.json 的 pricing 中覆盖或追加。
 // match 为模型名中的关键字（小写，按顺序匹配，先命中先用）。
 const DEFAULT_PRICING = [
-  // Claude（官方 API 价格，缓存写入按 1.25× 输入价计）
-  { match: 'opus-5-5', label: 'Opus 5.5', input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  { match: 'opus-5', label: 'Opus 5', input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-  { match: 'opus-4', label: 'Opus 4.x', input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-  { match: 'sonnet-5', label: 'Sonnet 5.x', input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  { match: 'sonnet', label: 'Sonnet', input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-  { match: 'haiku-5', label: 'Haiku 5.5', input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-  { match: 'haiku', label: 'Haiku', input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
-  { match: 'fable', label: 'Fable', input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+  // Claude（官方 API 价格用于费用展示；cacheReadQuota 为订阅限额实际权重，按历史官方样本拟合约 0.6× 缓存读价）
+  { match: 'opus-5-5', label: 'Opus 5.5', input: 4, output: 20, cacheRead: 0.2, cacheReadQuota: 0.12, cacheWrite: 5 },
+  { match: 'opus-5', label: 'Opus 5', input: 5, output: 25, cacheRead: 0.5, cacheReadQuota: 0.3, cacheWrite: 6.25 },
+  { match: 'opus-4', label: 'Opus 4.x', input: 5, output: 25, cacheRead: 0.5, cacheReadQuota: 0.3, cacheWrite: 6.25 },
+  { match: 'sonnet-5', label: 'Sonnet 5.x', input: 2, output: 10, cacheRead: 0.1, cacheReadQuota: 0.06, cacheWrite: 2.5 },
+  { match: 'sonnet', label: 'Sonnet', input: 3, output: 15, cacheRead: 0.3, cacheReadQuota: 0.18, cacheWrite: 3.75 },
+  { match: 'haiku-5', label: 'Haiku 5.5', input: 0.1, output: 0.5, cacheRead: 0.01, cacheReadQuota: 0.006, cacheWrite: 0.125 },
+  { match: 'haiku', label: 'Haiku', input: 1, output: 5, cacheRead: 0.1, cacheReadQuota: 0.06, cacheWrite: 1.25 },
+  { match: 'fable', label: 'Fable', input: 8, output: 40, cacheRead: 0.2, cacheReadQuota: 0.12, cacheWrite: 10 },
   // OpenAI / Codex（估算价，可在配置中修改）
   { match: 'gpt-6', label: 'GPT-6.x', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
   { match: 'gpt-5', label: 'GPT-5.x', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
@@ -40,12 +40,24 @@ function makePricer(overrides) {
       (ev.i * p.input + ev.o * p.output + ev.cr * p.cacheRead + cw5 * p.cacheWrite + cw1 * cw1Price) / 1e6
     );
   }
+  // 订阅限额等值成本：使用 cacheReadQuota（若模型定义了限额专用缓存读权重）
+  function quotaCost(ev) {
+    const p = find(ev.m);
+    const cw = ev.cw || 0;
+    const cw1 = Math.min(cw, ev.cw1 || 0);
+    const cw5 = Math.max(0, cw - cw1);
+    const cw1Price = p.cacheWrite1h !== undefined ? p.cacheWrite1h : p.input * 2;
+    const crPrice = p.cacheReadQuota !== undefined ? p.cacheReadQuota : p.cacheRead;
+    return (
+      (ev.i * p.input + ev.o * p.output + ev.cr * crPrice + cw5 * p.cacheWrite + cw1 * cw1Price) / 1e6
+    );
+  }
   // 缓存命中节省的钱：如果这些缓存读按原价输入计费要多花多少
   function cacheSaving(ev) {
     const p = find(ev.m);
     return (ev.cr * (p.input - p.cacheRead)) / 1e6;
   }
-  return { find, cost, cacheSaving };
+  return { find, cost, quotaCost, cacheSaving };
 }
 
 module.exports = { makePricer, DEFAULT_PRICING };

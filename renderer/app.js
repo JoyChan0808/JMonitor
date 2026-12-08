@@ -183,7 +183,11 @@ function quotaBlock(p, w, key, label) {
   const tick = pace != null && pace > 0 && pace < 1 ? `<span class="tick" style="left:calc(${(pace * 100).toFixed(1)}% - 1px)"></span>` : '';
   const tip = [
     `<b>${p.name} · ${label}</b>`,
-    w.official ? `官方数据（${esc(w.source || '')}）${w.updatedAt ? '，' + ago(w.updatedAt) + '更新' : ''}` : `估算：API 等值费用 ÷ 额度 ${money(w.limitUSD || 0, 0)}`,
+    w.official
+      ? `官方数据（${esc(w.source || '')}）${w.updatedAt ? '，' + ago(w.updatedAt) + '更新' : ''}`
+      : w.anchorAt
+        ? `官方锚点 ${Math.round(w.anchor?.pct || 0)}%（${ago(w.anchorAt)}）+ 增量估算`
+        : `估算：API 等值费用 ÷ 额度 ${money(w.limitUSD || 0, 0)}`,
     w.resetAt ? `重置时间：${dateLabel(w.resetAt)}` : '窗口未开始',
     pace != null ? `白色刻度 = 时间已过 ${Math.round(pace * 100)}%，已用 ${Math.round(pct)}%` : '',
     `窗口内 ${fmtTok(w.tokens)} tokens · ${money(w.cost)}`,
@@ -229,9 +233,12 @@ function renderProvider(id) {
         .map((m, i) => `<div class="mrow" data-tip="${esc(`${m.label}<br>今日 ${fmtTok(m.tok)} tokens · ${money(m.cost)}`)}"><span class="sq" style="background:${SHADES[id][i]}"></span><span class="nm">${esc(m.label)}</span><b>${fmtTok(m.tok)}</b></div>`)
         .join('')
     : '<div class="empty">今日暂无调用</div>';
+  const ancAt = p.fiveHour.anchorAt || p.week.anchorAt;
   let src = p.fiveHour.official
     ? `官方额度${p.fiveHour.updatedAt ? ' · ' + ago(p.fiveHour.updatedAt) + '更新' : ''}`
-    : `<span class="warn">估算额度</span> · 已按官方校准`;
+    : ancAt
+      ? `官方锚点 + 增量 · ${ago(ancAt)}同步`
+      : `<span class="warn">估算额度</span> · 已按官方校准`;
   if (p.resetCredits) src += ` · 重置卡 ${p.resetCredits} 张可用`;
   if (p.resetDetected) src += ` · <span class="warn">检测到额度被重置</span>`;
   if (p.resetMark) src += ` · ${when(p.resetMark)} 用了重置卡`;

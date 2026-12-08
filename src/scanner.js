@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 
 class Scanner {
   constructor(providers, cacheFile) {
@@ -136,9 +136,10 @@ class Scanner {
     });
   }
 
-  // 汇总所有事件 + 会话元信息
+  // 汇总所有事件 + 会话元信息（对带全局消息 ID 的事件跨文件去重，防止分叉会话重复计费）
   collect() {
     const events = [];
+    const seenById = new Map();
     const sessions = {};
     const extras = {};
     for (const [file, rec] of Object.entries(this.files)) {
@@ -149,6 +150,18 @@ class Scanner {
         if (!e) continue;
         e.s = key;
         e.p = rec.provider;
+        if (e.id) {
+          const gid = rec.provider + ':' + e.id;
+          const idx = seenById.get(gid);
+          if (idx !== undefined) {
+            const prev = events[idx];
+            if ((e.o || 0) > (prev.o || 0) || ((e.o || 0) === (prev.o || 0) && (e.t || 0) > (prev.t || 0))) {
+              events[idx] = e;
+            }
+            continue;
+          }
+          seenById.set(gid, events.length);
+        }
         events.push(e);
       }
       if (rec.events.length) {
