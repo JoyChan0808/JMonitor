@@ -150,6 +150,24 @@ function createWindow() {
       win.hide();
     }
   });
+  // 迷你模式或置顶开启时，失焦/移动/显示后自动重申最高层级，防止被 Claude 等窗口压住（不抢焦点）
+  const keepTop = () => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return;
+    if (mini || config.data.alwaysOnTop) {
+      win.setAlwaysOnTop(true, 'screen-saver', 1);
+      if (win.moveTop) win.moveTop();
+    }
+  };
+  win.on('blur', () => setTimeout(keepTop, 60));
+  win.on('show', () => setTimeout(keepTop, 60));
+  win.on('moved', () => keepTop());
+}
+
+function applyTopmost() {
+  if (!win || win.isDestroyed()) return;
+  const top = mini || !!config.data.alwaysOnTop;
+  win.setAlwaysOnTop(top, top ? 'screen-saver' : 'normal', top ? 1 : 0);
+  if (top && win.isVisible() && win.moveTop) win.moveTop();
 }
 
 function showWindow() {
@@ -157,7 +175,7 @@ function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
   if (win.moveTop) win.moveTop();
-  win.setAlwaysOnTop(true, 'floating');
+  win.setAlwaysOnTop(true, 'screen-saver', 1);
   win.focus();
   if (!mini && !config.data.alwaysOnTop) {
     setTimeout(() => {
@@ -191,7 +209,7 @@ function createTray() {
 
 function setPin(on) {
   config.update({ alwaysOnTop: !!on });
-  win.setAlwaysOnTop(!!on, 'floating');
+  applyTopmost();
   send('config', config.data);
   tray.refreshMenu && tray.refreshMenu();
 }
@@ -202,12 +220,13 @@ function setMini(on) {
   const size = mini ? MINI : FULL;
   win.setMinimumSize(mini ? 220 : 420, 220);
   win.setResizable(!mini);
-  if (mini) win.setAlwaysOnTop(true, 'floating');
-  else win.setAlwaysOnTop(!!config.data.alwaysOnTop, 'floating');
   const wa = screen.getDisplayMatching(b).workArea;
   const nx = Math.max(wa.x, Math.min(wa.x + wa.width - size.width, b.x + b.width - size.width));
   const ny = Math.max(wa.y, Math.min(wa.y + wa.height - size.height, b.y));
-  win.setBounds({ x: nx, y: ny, width: size.width, height: size.height }, true);
+  win.setBounds({ x: nx, y: ny, width: size.width, height: size.height }, false);
+  // 必须在 setBounds / setResizable 之后再置顶，否则 Windows 透明无边框窗会丢 WS_EX_TOPMOST
+  applyTopmost();
+  setTimeout(applyTopmost, 100);
   send('mini', mini);
 }
 
