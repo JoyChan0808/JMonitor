@@ -15,17 +15,14 @@ if (!gotLock) {
 }
 
 let win, tray, scanner, config, timer, lastSnap, quota;
-let mini = false;
-let dockEdge = null; // 'left' | 'right' | 'top' | null
-let dockHidden = false;
-let dockTimer = null;
-let dockAnim = null;
-let dockHideAt = 0;
+let mode = 'full'; // 'full' | 'mini' | 'pet'
+let edgeTimer = null;
+let edgeFoldAt = 0;
 let dragUntil = 0;
 const SNAP = 14;
-const PEEK = 7;
 const FULL = { width: 1340, height: 920 };
 const MINI = { width: 266, height: 252 };
+const PET = { width: 128, height: 134 };
 
 function dataDir() {
   return app.getPath('userData');
@@ -47,12 +44,14 @@ async function refresh(force) {
     lastSnap.quotaInfo = { claudeStatusline: !!quota.data.claude, errors: quota.errors };
     send('snapshot', lastSnap);
     updateTray();
-    if (process.env.JM_MINI && !process.env.JM_SHOT && !refresh.m) { refresh.m = true; setMini(true); }
+    if (process.env.JM_PET && !process.env.JM_SHOT && !refresh.m) { refresh.m = true; setMode('pet'); }
+    if (process.env.JM_MINI && !process.env.JM_SHOT && !refresh.m) { refresh.m = true; setMode('mini'); }
     // 调试：JM_SHOT=xxx.png 时截图后退出
     if (process.env.JM_SHOT && !refresh.shot) {
       refresh.shot = true;
       setTimeout(async () => {
-        if (process.env.JM_MINI) setMini(true);
+        if (process.env.JM_PET) setMode('pet');
+        else if (process.env.JM_MINI) setMode('mini');
         if (process.env.JM_JS) await win.webContents.executeJavaScript(process.env.JM_JS);
         await new Promise((r) => setTimeout(r, 1800));
         const img = await win.webContents.capturePage();
@@ -121,8 +120,8 @@ function createWindow() {
     width: Math.min(FULL.width, wa.width - 40),
     height: +process.env.JM_H || Math.min(FULL.height, wa.height - 40),
     enableLargerThanScreen: !!process.env.JM_H,
-    minWidth: 220,
-    minHeight: 220,
+    minWidth: 100,
+    minHeight: 100,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -158,10 +157,10 @@ function createWindow() {
       win.hide();
     }
   });
-  // 迷你模式或置顶开启时，失焦/移动/显示后自动重申最高层级，防止被 Claude 等窗口压住（不抢焦点）
+  // 迷你窗 / 小狮子桌宠 / 置顶开启时，失焦后自动重申最高层级，防止被 Claude 等窗口压住（不抢焦点）
   const keepTop = () => {
     if (!win || win.isDestroyed() || !win.isVisible()) return;
-    if (mini || config.data.alwaysOnTop) {
+    if (mode !== 'full' || config.data.alwaysOnTop) {
       win.setAlwaysOnTop(true, 'screen-saver', 1);
       if (win.moveTop) win.moveTop();
     }
@@ -169,155 +168,53 @@ function createWindow() {
   win.on('blur', () => setTimeout(keepTop, 60));
   win.on('show', () => setTimeout(keepTop, 60));
   win.on('move', () => {
-    if (!dockAnim) dragUntil = Date.now() + 260;
+    dragUntil = Date.now() + 260;
   });
   win.on('moved', () => {
     keepTop();
-    if (mini && !dockAnim) setTimeout(checkDockEdge, 140);
+    if (mode === 'mini') checkEdgeAutoFold();
   });
 }
 
-function stopDockAnim() {
-  if (dockAnim) {
-    clearInterval(dockAnim);
-    dockAnim = null;
+function stopEdgeWatch() {
+  if (edgeTimer) {
+    clearInterval(edgeTimer);
+    edgeTimer = null;
   }
+  edgeFoldAt = 0;
 }
 
-function stopDockWatch() {
-  stopDockAnim();
-  if (dockTimer) {
-    clearInterval(dockTimer);
-    dockTimer = null;
-  }
-  dockEdge = null;
-  dockHidden = false;
-  dockHideAt = 0;
-  send('dock', { edge: null, hidden: false });
-}
-
-function slideTo(tx, ty, w, h, done) {
-  stopDockAnim();
-  if (!win || win.isDestroyed()) return;
-  const start = win.getBounds();
-  const sx = start.x;
-  const sy = start.y;
-  if (Math.abs(tx - sx) < 2 && Math.abs(ty - sy) < 2) {
-    win.setBounds({ x: Math.round(tx), y: Math.round(ty), width: w, height: h }, false);
-    done && done();
-    return;
-  }
-  const t0 = Date.now();
-  const dur = 150;
-  dockAnim = setInterval(() => {
-    if (!win || win.isDestroyed()) return stopDockAnim();
-    const p = Math.min(1, (Date.now() - t0) / dur);
-    const ease = 1 - Math.pow(1 - p, 3);
-    const cx = Math.round(sx + (tx - sx) * ease);
-    const cy = Math.round(sy + (ty - sy) * ease);
-    win.setBounds({ x: cx, y: cy, width: w, height: h }, false);
-    if (p >= 1) {
-      stopDockAnim();
-      done && done();
-    }
-  }, 16);
-}
-
-function dockTargets(edge, b) {
-  const wa = screen.getDisplayMatching(b).workArea;
-  const clampedY = Math.max(wa.y, Math.min(wa.y + wa.height - b.height, b.y));
-  const clampedX = Math.max(wa.x, Math.min(wa.x + wa.width - b.width, b.x));
-  if (edge === 'right') {
-    return {
-      shown: { x: wa.x + wa.width - b.width, y: clampedY },
-      hidden: { x: wa.x + wa.width - PEEK, y: clampedY },
-    };
-  }
-  if (edge === 'left') {
-    return {
-      shown: { x: wa.x, y: clampedY },
-      hidden: { x: wa.x - b.width + PEEK, y: clampedY },
-    };
-  }
-  if (edge === 'top') {
-    return {
-      shown: { x: clampedX, y: wa.y },
-      hidden: { x: clampedX, y: wa.y - b.height + PEEK },
-    };
-  }
-  return null;
-}
-
-function setDockHidden(hide) {
-  if (!mini || !dockEdge || !win || win.isDestroyed() || dockHidden === hide) return;
+// 迷你窗拖到屏幕边缘后，鼠标移开自动收成动态小狮子
+function checkEdgeAutoFold() {
+  if (mode !== 'mini' || !win || win.isDestroyed() || !win.isVisible()) return stopEdgeWatch();
   const b = win.getBounds();
-  const t = dockTargets(dockEdge, b);
-  if (!t) return;
-  dockHidden = hide;
-  send('dock', { edge: dockEdge, hidden: hide });
-  const dst = hide ? t.hidden : t.shown;
-  slideTo(dst.x, dst.y, MINI.width, MINI.height, () => {
-    applyTopmost();
-  });
-}
-
-function startDockWatch() {
-  if (dockTimer) return;
-  dockTimer = setInterval(() => {
-    if (!mini || !dockEdge || !win || win.isDestroyed() || !win.isVisible()) return;
-    if (dockAnim || Date.now() < dragUntil) return;
+  const wa = screen.getDisplayMatching(b).workArea;
+  const nearEdge =
+    b.x <= wa.x + SNAP ||
+    b.x + b.width >= wa.x + wa.width - SNAP ||
+    b.y <= wa.y + SNAP;
+  if (!nearEdge) return stopEdgeWatch();
+  if (edgeTimer) return;
+  edgeTimer = setInterval(() => {
+    if (mode !== 'mini' || !win || win.isDestroyed() || !win.isVisible()) return stopEdgeWatch();
+    if (Date.now() < dragUntil) return;
     const pt = screen.getCursorScreenPoint();
-    const b = win.getBounds();
-    const pad = dockHidden ? 8 : 14;
-    const inside =
-      pt.x >= b.x - pad &&
-      pt.x <= b.x + b.width + pad &&
-      pt.y >= b.y - pad &&
-      pt.y <= b.y + b.height + pad;
+    const cur = win.getBounds();
+    const inside = pt.x >= cur.x - 14 && pt.x <= cur.x + cur.width + 14 && pt.y >= cur.y - 14 && pt.y <= cur.y + cur.height + 14;
     if (inside) {
-      dockHideAt = 0;
-      if (dockHidden) setDockHidden(false);
-    } else if (!dockHidden) {
-      if (!dockHideAt) dockHideAt = Date.now() + 360;
-      else if (Date.now() >= dockHideAt) {
-        dockHideAt = 0;
-        setDockHidden(true);
-      }
+      edgeFoldAt = 0;
+    } else if (!edgeFoldAt) {
+      edgeFoldAt = Date.now() + 450;
+    } else if (Date.now() >= edgeFoldAt) {
+      stopEdgeWatch();
+      setMode('pet');
     }
-  }, 110);
-}
-
-function checkDockEdge() {
-  if (!mini || !win || win.isDestroyed() || !win.isVisible()) return;
-  if (dockAnim) return;
-  const b = win.getBounds();
-  const wa = screen.getDisplayMatching(b).workArea;
-  const all = screen.getAllDisplays().map((d) => d.workArea);
-  const hasLeft = all.some((o) => o !== wa && Math.abs(o.x + o.width - wa.x) < 10);
-  const hasRight = all.some((o) => o !== wa && Math.abs(o.x - (wa.x + wa.width)) < 10);
-  const hasTop = all.some((o) => o !== wa && Math.abs(o.y + o.height - wa.y) < 10);
-
-  let edge = null;
-  if (!hasRight && b.x + b.width >= wa.x + wa.width - SNAP) edge = 'right';
-  else if (!hasLeft && b.x <= wa.x + SNAP) edge = 'left';
-  else if (!hasTop && b.y <= wa.y + SNAP) edge = 'top';
-
-  if (edge) {
-    dockEdge = edge;
-    dockHidden = false;
-    dockHideAt = 0;
-    const t = dockTargets(edge, b);
-    slideTo(t.shown.x, t.shown.y, MINI.width, MINI.height, () => applyTopmost());
-    send('dock', { edge, hidden: false });
-    startDockWatch();
-  } else {
-    stopDockWatch();
-  }
+  }, 130);
 }
 
 function applyTopmost() {
   if (!win || win.isDestroyed()) return;
-  const top = mini || !!config.data.alwaysOnTop;
+  const top = mode !== 'full' || !!config.data.alwaysOnTop;
   win.setAlwaysOnTop(top, top ? 'screen-saver' : 'normal', top ? 1 : 0);
   if (top && win.isVisible() && win.moveTop) win.moveTop();
 }
@@ -325,16 +222,13 @@ function applyTopmost() {
 function showWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
-  if (mini && dockHidden && dockEdge) {
-    setDockHidden(false);
-  }
   win.show();
   if (win.moveTop) win.moveTop();
   win.setAlwaysOnTop(true, 'screen-saver', 1);
   win.focus();
-  if (!mini && !config.data.alwaysOnTop) {
+  if (mode === 'full' && !config.data.alwaysOnTop) {
     setTimeout(() => {
-      if (win && !win.isDestroyed() && !mini && !config.data.alwaysOnTop) {
+      if (win && !win.isDestroyed() && mode === 'full' && !config.data.alwaysOnTop) {
         win.setAlwaysOnTop(false);
       }
     }, 150);
@@ -345,7 +239,8 @@ function createTray() {
   tray = new Tray(trayIcon());
   const menu = () =>
     Menu.buildFromTemplate([
-      { label: '显示主窗口', click: () => showWindow() },
+      { label: '显示主窗口', click: () => (setMode('full'), showWindow()) },
+      { label: '小狮子桌宠', click: () => (setMode('pet'), showWindow()) },
       { label: '立即刷新', click: () => refresh(true) },
       {
         label: '窗口置顶',
@@ -369,22 +264,27 @@ function setPin(on) {
   tray.refreshMenu && tray.refreshMenu();
 }
 
-function setMini(on) {
-  stopDockWatch();
-  mini = !!on;
+function setMode(next) {
+  stopEdgeWatch();
+  const prev = mode;
+  mode = next;
   const b = win.getBounds();
-  const size = mini ? MINI : FULL;
-  win.setMinimumSize(mini ? 220 : 420, 220);
-  win.setResizable(!mini);
+  const size = mode === 'pet' ? PET : mode === 'mini' ? MINI : FULL;
+  win.setMinimumSize(mode === 'pet' ? 100 : mode === 'mini' ? 220 : 420, mode === 'pet' ? 100 : 220);
+  win.setResizable(mode === 'full');
   const wa = screen.getDisplayMatching(b).workArea;
-  const nx = Math.max(wa.x, Math.min(wa.x + wa.width - size.width, b.x + b.width - size.width));
-  const ny = Math.max(wa.y, Math.min(wa.y + wa.height - size.height, b.y));
-  win.setBounds({ x: nx, y: ny, width: size.width, height: size.height }, false);
-  // 必须在 setBounds / setResizable 之后再置顶，否则 Windows 透明无边框窗会丢 WS_EX_TOPMOST
+  // 按靠左/靠右智能锚定，让小狮子 ↔ 迷你窗原地平滑展开/收起，不乱飞
+  const centerX = b.x + b.width / 2;
+  const preferRight = prev === 'full' || centerX > wa.x + wa.width / 2;
+  let nx = preferRight ? b.x + b.width - size.width : b.x;
+  let ny = b.y + b.height > wa.y + wa.height - 40 ? b.y + b.height - size.height : b.y;
+  nx = Math.max(wa.x, Math.min(wa.x + wa.width - size.width, nx));
+  ny = Math.max(wa.y, Math.min(wa.y + wa.height - size.height, ny));
+  win.setBounds({ x: Math.round(nx), y: Math.round(ny), width: size.width, height: size.height }, false);
   applyTopmost();
   setTimeout(applyTopmost, 100);
-  send('mini', mini);
-  if (mini) setTimeout(checkDockEdge, 160);
+  send('mode', mode);
+  if (mode === 'mini') setTimeout(checkEdgeAutoFold, 180);
 }
 
 ipcMain.handle('config:get', () => config.data);
@@ -419,9 +319,28 @@ ipcMain.on('win', (_e, act) => {
   if (act === 'min') win.minimize();
   if (act === 'close') win.hide();
   if (act === 'quit') (app.isQuitting = true), app.quit();
-  if (act === 'mini') setMini(!mini);
+  // 完整窗点“迷你”直接变成动态小狮子；小狮子点一下弹出迷你窗；迷你窗点“展开”回完整窗
+  if (act === 'mini') setMode(mode === 'full' ? 'pet' : mode === 'pet' ? 'mini' : 'full');
+  if (act === 'pet') setMode('pet');
+  if (act === 'full') setMode('full');
+  if (act === 'pet-menu') {
+    const m = Menu.buildFromTemplate([
+      { label: '展开迷你窗', click: () => setMode('mini') },
+      { label: '展开完整窗口', click: () => setMode('full') },
+      { label: '立即刷新', click: () => refresh(true) },
+      { type: 'separator' },
+      { label: '隐藏到托盘', click: () => win.hide() },
+      { label: '退出', click: () => ((app.isQuitting = true), app.quit()) },
+    ]);
+    m.popup({ window: win });
+  }
   if (act === 'pin') setPin(!config.data.alwaysOnTop);
   if (act === 'folder') shell.openPath(dataDir());
+});
+ipcMain.on('pet:move', (_e, dx, dy) => {
+  if (!win || win.isDestroyed() || mode !== 'pet') return;
+  const b = win.getBounds();
+  win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: PET.width, height: PET.height }, false);
 });
 
 app.on('second-instance', () => showWindow());

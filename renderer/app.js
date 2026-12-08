@@ -367,6 +367,11 @@ function renderAll() {
   renderCalendar();
   renderBackground();
   renderMini();
+  if (window.jmPet) {
+    const P = snap.providers;
+    window.jmPet.setRunning(snap.totals.running);
+    window.jmPet.setSummary(`C ${Math.round(P.claude.fiveHour.pct)}% · X ${Math.round(P.codex.fiveHour.pct)}% · G ${Math.round(P.antigravity.fiveHour.pct)}%`);
+  }
   $('#status').textContent = `更新于 ${hhmm(snap.now)}`;
 }
 
@@ -550,18 +555,13 @@ async function init() {
     $('#pinBtn').classList.toggle('on', !!c.alwaysOnTop);
     if (snap) renderAll();
   });
-  api.on('mini', (m) => {
-    document.body.classList.toggle('mini', m);
-    if (!m) document.body.classList.remove('dock-hidden', 'dock-left', 'dock-right', 'dock-top');
+  api.on('mode', (m) => {
+    document.body.classList.toggle('mini', m === 'mini');
+    document.body.classList.toggle('pet', m === 'pet');
+    if (m !== 'mini') $('#tip').classList.remove('show');
+    if (window.jmPet) window.jmPet.setActive(m === 'pet');
     if (window.jmWinter) setTimeout(() => window.jmWinter.resize(), 60);
-    if (snap) renderAll();
-  });
-  api.on('dock', ({ edge, hidden }) => {
-    document.body.classList.toggle('dock-hidden', !!hidden);
-    document.body.classList.toggle('dock-left', edge === 'left');
-    document.body.classList.toggle('dock-right', edge === 'right');
-    document.body.classList.toggle('dock-top', edge === 'top');
-    if (hidden) $('#tip').classList.remove('show');
+    if (snap && m !== 'pet') renderAll();
   });
   api.on('progress', (p) => !snap && ($('#status').textContent = `正在读取 ${NAMES[p.provider]} 日志 ${p.done}/${p.total}…`));
   cfg = await api.getConfig();
