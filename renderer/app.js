@@ -552,8 +552,16 @@ async function init() {
   });
   api.on('mini', (m) => {
     document.body.classList.toggle('mini', m);
+    if (!m) document.body.classList.remove('dock-hidden', 'dock-left', 'dock-right', 'dock-top');
     if (window.jmWinter) setTimeout(() => window.jmWinter.resize(), 60);
     if (snap) renderAll();
+  });
+  api.on('dock', ({ edge, hidden }) => {
+    document.body.classList.toggle('dock-hidden', !!hidden);
+    document.body.classList.toggle('dock-left', edge === 'left');
+    document.body.classList.toggle('dock-right', edge === 'right');
+    document.body.classList.toggle('dock-top', edge === 'top');
+    if (hidden) $('#tip').classList.remove('show');
   });
   api.on('progress', (p) => !snap && ($('#status').textContent = `正在读取 ${NAMES[p.provider]} 日志 ${p.done}/${p.total}…`));
   cfg = await api.getConfig();
