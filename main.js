@@ -22,7 +22,7 @@ let dragUntil = 0;
 const SNAP = 14;
 const FULL = { width: 1340, height: 920 };
 const MINI = { width: 266, height: 252 };
-const PET = { width: 128, height: 134 };
+const PET = { width: 136, height: 142 };
 
 function dataDir() {
   return app.getPath('userData');
