@@ -219,6 +219,38 @@ function renderOverview() {
   drawSpark($('#spark'), snap.totals.spark, '#3d8bff');
 }
 
+function cacheState(exp, warnMs, compact) {
+  const rem = exp - Date.now();
+  if (rem <= 0) return { cls: 'expired', txt: compact ? '缓存失效' : '缓存已过期' };
+  const s = Math.ceil(rem / 1000);
+  const mm = Math.floor(s / 60);
+  const ss = s % 60;
+  return { cls: rem <= warnMs ? 'hot' : '', txt: `缓存 ${pad(mm)}:${pad(ss)}` };
+}
+function cacheBadge(p, compact) {
+  const c = p.cacheTtl;
+  if (!c || !c.expiresAt) return '';
+  const warnMs = c.tier === '1h' ? 5 * 60000 : 60000;
+  const st = cacheState(c.expiresAt, warnMs, compact);
+  const d = new Date(c.expiresAt);
+  const expStr = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const tip = [
+    '<b>Claude Prompt 缓存倒计时</b>',
+    `类型：${c.tier === '1h' ? '1 小时 (ephemeral_1h)' : '5 分钟 (ephemeral_5m)'}`,
+    `过期时刻：${expStr}`,
+    c.title ? `会话：${esc(c.title)}` : '',
+  ].filter(Boolean).join('<br>');
+  return `<span class="cache-ttl ${st.cls}" data-cache-exp="${c.expiresAt}" data-cache-warn="${warnMs}" data-cache-compact="${compact ? 1 : 0}" data-tip="${esc(tip)}">${st.txt}</span>`;
+}
+function tickCacheTtl() {
+  $$('.cache-ttl[data-cache-exp]').forEach((el) => {
+    const st = cacheState(+el.dataset.cacheExp, +el.dataset.cacheWarn, el.dataset.cacheCompact === '1');
+    el.textContent = st.txt;
+    el.classList.toggle('hot', st.cls === 'hot');
+    el.classList.toggle('expired', st.cls === 'expired');
+  });
+}
+
 /* ---------- 三家列 ---------- */
 function renderProvider(id) {
   const p = snap.providers[id];
@@ -245,7 +277,7 @@ function renderProvider(id) {
   const el = $(`#p-${id}`);
   el.className = `col prov c-${id}`;
   el.innerHTML = `
-    <div class="head">${img(id)}<span class="ttl">${p.name}</span>${plan ? `<span class="plan">${esc(plan)}</span>` : ''}<span class="right">${fmtTok(t.tok)}</span></div>
+    <div class="head">${img(id)}<span class="ttl">${p.name}</span>${plan ? `<span class="plan">${esc(plan)}</span>` : ''}${cacheBadge(p, false)}<span class="right">${fmtTok(t.tok)}</span></div>
     <div class="quota">${quotaBlock(p, p.fiveHour, '5h', '5 小时')}${quotaBlock(p, p.week, 'wk', '每周')}</div>
     <div class="mstack">${stack}</div>
     ${rows}
@@ -361,7 +393,7 @@ function renderMini() {
   $('#miniView').innerHTML = IDS.map((id) => {
     const p = snap.providers[id];
     const plan = planName(p.plan);
-    return `<div class="mprov c-${id}"><div class="head">${img(id)}<span class="ttl">${p.name}</span>${plan ? `<span class="plan">${esc(plan)}</span>` : ''}<span class="right">${fmtTok(p.today.tok)}</span></div>
+    return `<div class="mprov c-${id}"><div class="head">${img(id)}<span class="ttl">${p.name}</span>${plan ? `<span class="plan">${esc(plan)}</span>` : ''}${cacheBadge(p, true)}<span class="right">${fmtTok(p.today.tok)}</span></div>
       <div class="mquota">${miniQuotaBlock(p, p.fiveHour, '5h', '5h')}${miniQuotaBlock(p, p.week, 'wk', '周')}</div></div>`;
   }).join('');
 }
@@ -545,7 +577,8 @@ function bind() {
     clearTimeout(rz);
     rz = setTimeout(renderAll, 120);
   });
-  // 倒计时每 30 秒刷新
+  // Prompt 缓存每秒实时倒数；配额重置倒计时每 30 秒刷新
+  setInterval(tickCacheTtl, 1000);
   setInterval(() => snap && (IDS.forEach(renderProvider), renderMini()), 30000);
 }
 

@@ -263,6 +263,42 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
 }
+.cache-ttl {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: rgba(154, 212, 255, 0.92);
+  background: rgba(90, 168, 255, 0.11);
+  border: 1px solid rgba(130, 195, 255, 0.18);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+.cache-ttl.hot {
+  color: #ff7b7b;
+  background: rgba(255, 86, 86, 0.16);
+  border-color: rgba(255, 102, 102, 0.45);
+  box-shadow: 0 0 10px rgba(255, 80, 80, 0.25);
+  animation: cachePulse 1.4s ease-in-out infinite;
+}
+.cache-ttl.expired {
+  color: rgba(255, 255, 255, 0.32);
+  background: transparent;
+  border-color: transparent;
+  padding: 0 2px;
+}
+@keyframes cachePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+.mprov .head .cache-ttl {
+  font-size: 10.5px;
+  padding: 1.5px 6px;
+  margin-left: 1px;
+}
 .head .right {
   margin-left: auto;
   color: var(--t2);

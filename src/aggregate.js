@@ -263,6 +263,34 @@ function buildSnapshot(raw, cfg, quota = {}) {
       }
     }
     const provSess = sessList.filter((s) => s.provider === id);
+    let cacheTtl = null;
+    if (id === 'claude' && evs.length) {
+      // 按会话跟踪 prompt 缓存过期时间：自动区分 ephemeral_1h（60 分）与 ephemeral_5m（5 分），命中 cache_read 自动续期
+      const bySess = new Map();
+      for (const e of evs) {
+        if (!(e.cw1 > 0 || e.cw > 0 || e.cr > 0)) continue;
+        let st = bySess.get(e.s);
+        if (!st) {
+          const sm = sessMeta[e.s] || {};
+          st = { tier: '5m', ttlMs: 300000, lastAt: 0, expiresAt: 0, bg: !!sm.background, title: sm.title || '' };
+          bySess.set(e.s, st);
+        }
+        if (e.cw1 > 0) {
+          st.tier = '1h';
+          st.ttlMs = 3600000;
+        } else if (e.cw > 0) {
+          st.tier = '5m';
+          st.ttlMs = 300000;
+        }
+        st.lastAt = e.t;
+        st.expiresAt = e.t + st.ttlMs;
+      }
+      const all = [...bySess.values()];
+      const main = all.filter((x) => !x.bg);
+      const pool = main.length ? main : all;
+      pool.sort((a, b) => b.lastAt - a.lastAt);
+      if (pool.length) cacheTtl = pool[0];
+    }
     providers[id] = {
       id,
       ...PROVIDERS[id],
@@ -271,6 +299,7 @@ function buildSnapshot(raw, cfg, quota = {}) {
       resetMark: !five.official && resetMark ? resetMark : null,
       fiveHour: five,
       week: wk,
+      cacheTtl,
       today: { ...today, hit: hitRate(today) },
       week7: { ...week, hit: hitRate(week) },
       models: Object.values(models).sort((a, b) => b.tok - a.tok),
