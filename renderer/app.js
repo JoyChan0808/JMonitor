@@ -251,10 +251,16 @@ function tickCacheTtl() {
   });
 }
 
+function fmtK(n) {
+  if (!n) return '0';
+  if (n >= 10000) return Math.round(n / 1000) + 'K';
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+  return String(Math.round(n));
+}
 function ctxTip(name, c) {
   return [
     `<b>${name} · 当前上下文</b>`,
-    `已用：${fmtTok(c.used)} / ${fmtTok(c.limit)}（${Math.round(c.pct)}%）`,
+    `已用：${fmtK(c.used)} / ${fmtK(c.limit)}（${Math.round(c.pct)}%）`,
     c.model ? `模型：${esc(c.model)}` : '',
     c.title ? `会话：${esc(c.title)}` : '',
     c.lastTs ? `更新：${when(c.lastTs)}` : '',
@@ -265,7 +271,7 @@ function ctxBadge(p, ultraCompact) {
   if (!c || !c.used) return '';
   const pct = Math.round(c.pct || 0);
   const cls = pct >= 85 ? 'hot' : pct >= 70 ? 'warn' : '';
-  const label = ultraCompact ? `上 ${pct}%` : `上下文 ${pct}%`;
+  const label = ultraCompact ? `${fmtK(c.used)}·${pct}%` : `上 ${fmtK(c.used)}·${pct}%`;
   return `<span class="ctx-pill ${cls}" data-tip="${esc(ctxTip(p.name, c))}">${label}</span>`;
 }
 
@@ -299,7 +305,7 @@ function renderProvider(id) {
     <div class="quota">${quotaBlock(p, p.fiveHour, '5h', '5 小时')}${quotaBlock(p, p.week, 'wk', '每周')}</div>
     <div class="mstack">${stack}</div>
     ${rows}
-    <div class="meta"><span>今日<b>${money(t.cost)}</b></span><span>缓存<b>${Math.round(t.hit * 100)}%</b></span>${p.context ? `<span class="ctx-meta ${p.context.pct >= 85 ? 'hot' : p.context.pct >= 70 ? 'warn' : ''}" data-tip="${esc(ctxTip(p.name, p.context))}">上下文<b>${Math.round(p.context.pct)}%</b></span>` : ''}<span>会话<b>${p.sessionsToday}</b></span>${p.running ? `<span style="color:var(--live)">${p.running} 进行中</span>` : ''}</div>
+    <div class="meta"><span>今日<b>${money(t.cost)}</b></span><span>缓存<b>${Math.round(t.hit * 100)}%</b></span>${p.context ? `<span class="ctx-meta ${p.context.pct >= 85 ? 'hot' : p.context.pct >= 70 ? 'warn' : ''}" data-tip="${esc(ctxTip(p.name, p.context))}">上下文<b>${fmtK(p.context.used)} (${Math.round(p.context.pct)}%)</b></span>` : ''}<span>会话<b>${p.sessionsToday}</b></span>${p.running ? `<span style="color:var(--live)">${p.running} 进行中</span>` : ''}</div>
     <div class="src">${src}</div>`;
 }
 
@@ -309,10 +315,13 @@ function sessRow(s) {
   const statLine = noLocalTok
     ? '云端会话（无本地 token 明细，额度已计入官方配额）'
     : `调用 ${s.calls} 次 · 缓存命中 ${Math.round(s.hit * 100)}%<br>${fmtTok(s.tok)} tokens · ${money(s.cost)}`;
-  const ctxLine = s.ctxUsed && s.ctxMax ? `<br>上下文：${fmtTok(s.ctxUsed)} / ${fmtTok(s.ctxMax)}（${Math.min(100, Math.round((s.ctxUsed / s.ctxMax) * 100))}%）` : '';
+  const ctxPct = s.ctxUsed && s.ctxMax ? Math.min(100, Math.round((s.ctxUsed / s.ctxMax) * 100)) : null;
+  const ctxCls = ctxPct == null ? '' : ctxPct >= 85 ? 'hot' : ctxPct >= 70 ? 'warn' : '';
+  const ctxInline = ctxPct != null ? ` · <i class="sctx ${ctxCls}">上下文 ${fmtK(s.ctxUsed)} (${ctxPct}%)</i>` : '';
+  const ctxLine = ctxPct != null ? `<br>上下文：${fmtK(s.ctxUsed)} / ${fmtK(s.ctxMax)}（${ctxPct}%）` : '';
   const tip = `<b>${esc(s.title)}</b><br>${NAMES[s.provider]} · ${esc(s.modelLabel)}${s.kind ? ' · ' + esc(s.kind) : ''}<br>项目：${esc(s.project || '—')}<br>开始 ${dateLabel(s.firstTs)} · 时长 ${dur(s.lastTs - s.firstTs)}<br>${statLine}${ctxLine}`;
   return `<div class="srow" data-tip="${esc(tip)}">${img(s.provider, 'ic')}
-    <div class="t"><div>${esc(s.title)}</div><span>${esc(s.modelLabel)} · ${s.running ? '<em>进行中</em>' : when(s.lastTs)}${s.background ? ' · 后台' : ''}</span></div>
+    <div class="t"><div>${esc(s.title)}</div><span>${esc(s.modelLabel)} · ${s.running ? '<em>进行中</em>' : when(s.lastTs)}${s.background ? ' · 后台' : ''}${ctxInline}</span></div>
     <b>${noLocalTok ? '云端' : fmtTok(s.tok)}</b></div>`;
 }
 function renderSessions() {
