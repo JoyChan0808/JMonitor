@@ -137,7 +137,7 @@ function buildSnapshot(raw, cfg, quota = {}) {
   const sessList = Object.values(sess).map((s) => ({
     ...s,
     modelLabel: prettyModel(s.model),
-    running: !!s.forceRunning || now - s.lastTs < RUNNING_MS,
+    running: (!!s.forceRunning && now - s.lastTs < 30 * 60000) || now - s.lastTs < RUNNING_MS,
   }));
   sessList.sort((a, b) => b.lastTs - a.lastTs);
 
