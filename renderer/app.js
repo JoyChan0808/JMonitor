@@ -287,10 +287,14 @@ function renderProvider(id) {
 
 /* ---------- 会话 ---------- */
 function sessRow(s) {
-  const tip = `<b>${esc(s.title)}</b><br>${NAMES[s.provider]} · ${esc(s.modelLabel)}${s.kind ? ' · ' + esc(s.kind) : ''}<br>项目：${esc(s.project || '—')}<br>开始 ${dateLabel(s.firstTs)} · 时长 ${dur(s.lastTs - s.firstTs)}<br>调用 ${s.calls} 次 · 缓存命中 ${Math.round(s.hit * 100)}%<br>${fmtTok(s.tok)} tokens · ${money(s.cost)}`;
+  const noLocalTok = !s.tok && s.calls === 0;
+  const statLine = noLocalTok
+    ? '云端会话（无本地 token 明细，额度已计入官方配额）'
+    : `调用 ${s.calls} 次 · 缓存命中 ${Math.round(s.hit * 100)}%<br>${fmtTok(s.tok)} tokens · ${money(s.cost)}`;
+  const tip = `<b>${esc(s.title)}</b><br>${NAMES[s.provider]} · ${esc(s.modelLabel)}${s.kind ? ' · ' + esc(s.kind) : ''}<br>项目：${esc(s.project || '—')}<br>开始 ${dateLabel(s.firstTs)} · 时长 ${dur(s.lastTs - s.firstTs)}<br>${statLine}`;
   return `<div class="srow" data-tip="${esc(tip)}">${img(s.provider, 'ic')}
     <div class="t"><div>${esc(s.title)}</div><span>${esc(s.modelLabel)} · ${s.running ? '<em>进行中</em>' : when(s.lastTs)}${s.background ? ' · 后台' : ''}</span></div>
-    <b>${fmtTok(s.tok)}</b></div>`;
+    <b>${noLocalTok ? '云端' : fmtTok(s.tok)}</b></div>`;
 }
 function renderSessions() {
   let list = snap.sessions;

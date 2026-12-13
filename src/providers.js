@@ -205,6 +205,38 @@ function codexProvider(cfg) {
       const r = rec.meta.rate;
       if (r && (!extras.codexRate || extras.codexRate.t < r.t)) extras.codexRate = r;
     },
+    catalog(extras) {
+      // 读取 Codex 桌面版 sqlite/codex.db 的 local_thread_catalog，补齐云端/桌面交互对话会话
+      const dbFile = path.join(home, 'sqlite', 'codex.db');
+      if (!fs.existsSync(dbFile)) return;
+      try {
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(dbFile, { readOnly: true });
+        try {
+          const rows = db
+            .prepare(
+              `SELECT thread_id, display_title, source_created_at, source_updated_at, source_kind, chatgpt_async_status, cwd
+               FROM local_thread_catalog
+               WHERE display_title IS NOT NULL AND display_title != ''
+                 AND source_kind IN ('chatgpt', 'vscode', 'cli')
+               ORDER BY source_updated_at DESC
+               LIMIT 60`
+            )
+            .all();
+          extras.codexCatalog = rows.map((r) => ({
+            sid: r.thread_id,
+            title: clip(r.display_title),
+            firstTs: Math.round((r.source_created_at || r.source_updated_at || 0) * 1000),
+            lastTs: Math.round((r.source_updated_at || r.source_created_at || 0) * 1000),
+            sourceKind: r.source_kind,
+            running: Number(r.chatgpt_async_status) === 3,
+            project: r.cwd ? path.basename(r.cwd) : '',
+          }));
+        } finally {
+          db.close();
+        }
+      } catch (_) {}
+    },
   };
 }
 

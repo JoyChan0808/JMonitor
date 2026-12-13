@@ -109,10 +109,35 @@ function buildSnapshot(raw, cfg, quota = {}) {
     add(s.total, e);
     if (e.t >= dayStart) add(s.today, e);
   }
+  // 合并 Codex 桌面版 sqlite/codex.db 中的交互对话会话（含云端/ChatGPT 对话）
+  for (const c of extras.codexCatalog || []) {
+    if (!c.sid || !c.lastTs) continue;
+    const key = 'codex:' + c.sid;
+    const existing = sess[key];
+    if (existing) {
+      if (c.title && (existing.title === '(无标题)' || !existing.title)) existing.title = c.title;
+      if (c.running) existing.forceRunning = true;
+      continue;
+    }
+    sess[key] = {
+      key,
+      provider: 'codex',
+      title: c.title || '(无标题)',
+      project: c.project || '',
+      background: false,
+      kind: c.sourceKind === 'chatgpt' ? '云端对话' : '桌面对话',
+      firstTs: c.firstTs || c.lastTs,
+      lastTs: c.lastTs,
+      model: c.sourceKind === 'chatgpt' ? 'Codex 对话' : 'Codex',
+      forceRunning: !!c.running,
+      total: blank(),
+      today: blank(),
+    };
+  }
   const sessList = Object.values(sess).map((s) => ({
     ...s,
     modelLabel: prettyModel(s.model),
-    running: now - s.lastTs < RUNNING_MS,
+    running: !!s.forceRunning || now - s.lastTs < RUNNING_MS,
   }));
   sessList.sort((a, b) => b.lastTs - a.lastTs);
 

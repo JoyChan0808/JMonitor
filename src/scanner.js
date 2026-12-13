@@ -181,6 +181,9 @@ class Scanner {
       }
       if (prov.extra) prov.extra(rec, extras);
     }
+    for (const prov of this.providers) {
+      if (prov.catalog) prov.catalog(extras);
+    }
     return { events, sessions, extras };
   }
 }
