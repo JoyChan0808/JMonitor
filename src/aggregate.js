@@ -376,6 +376,17 @@ function buildSnapshot(raw, cfg, quota = {}) {
   const doneToday = bgList.filter((s) => s.lastTs >= dayStart && !s.running);
   const avgDur = doneToday.length ? doneToday.reduce((a, s) => a + (s.lastTs - s.firstTs), 0) / doneToday.length : 0;
 
+  // 按各家分别保留会话（优先保留对话会话，避免被大量 exec 后台挤出列表）
+  const sessionsByProvider = {};
+  for (const id of Object.keys(PROVIDERS)) {
+    const allP = sessList.filter((s) => s.provider === id);
+    const chats = allP.filter((s) => !s.background).slice(0, 18);
+    const seen = new Set(chats.map((s) => s.key));
+    const rest = allP.filter((s) => !seen.has(s.key)).slice(0, Math.max(0, 30 - chats.length));
+    const merged = [...chats, ...rest].sort((a, b) => b.lastTs - a.lastTs);
+    sessionsByProvider[id] = merged.map(slim);
+  }
+
   return {
     now,
     todayKey,
@@ -390,6 +401,7 @@ function buildSnapshot(raw, cfg, quota = {}) {
     providers,
     calendar,
     sessions: sessList.slice(0, 60).map(slim),
+    sessionsByProvider,
     background: {
       today: { count: bgTodayCount, tok: bgToday.tok, cost: bgToday.cost, running: bgList.filter((s) => s.running).length, avgDur },
       totalCount: bgList.length,

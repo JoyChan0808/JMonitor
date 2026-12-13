@@ -157,8 +157,9 @@ function codexProvider(cfg) {
         meta.sid = p.id || p.session_id;
         meta.project = p.cwd ? path.basename(p.cwd) : '';
         const orig = p.originator || '';
-        meta.background = orig === 'codex_exec' || p.source === 'exec';
-        meta.kind = meta.background ? 'exec 后台' : orig.replace('codex_', '');
+        const isSub = !!(p.source && typeof p.source === 'object' && p.source.subagent);
+        meta.background = orig === 'codex_exec' || p.source === 'exec' || isSub;
+        meta.kind = isSub ? '子代理' : meta.background ? 'exec 后台' : orig.replace('codex_', '');
         return;
       }
       if (o.type === 'turn_context') {

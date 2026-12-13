@@ -295,8 +295,8 @@ function sessRow(s) {
 function renderSessions() {
   let list = snap.sessions;
   if (sessFilter === 'bg') list = snap.background.list;
-  else if (sessFilter !== 'all') list = list.filter((s) => s.provider === sessFilter);
-  $('#sessList').innerHTML = list.length ? list.slice(0, 18).map(sessRow).join('') : '<div class="empty">暂无会话</div>';
+  else if (sessFilter !== 'all') list = snap.sessionsByProvider?.[sessFilter] || list.filter((s) => s.provider === sessFilter);
+  $('#sessList').innerHTML = list.length ? list.slice(0, 30).map(sessRow).join('') : '<div class="empty">暂无会话</div>';
 }
 
 /* ---------- 日历 ---------- */
