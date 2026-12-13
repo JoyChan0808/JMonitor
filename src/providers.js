@@ -184,6 +184,8 @@ function codexProvider(cfg) {
       }
       const tot = p.info?.total_token_usage;
       if (!tot) return;
+      if (p.info?.model_context_window) meta.ctxMax = p.info.model_context_window;
+      const lastIn = p.info?.last_token_usage?.input_tokens;
       const prev = st.prev || { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, cache_write_input_tokens: 0 };
       const dIn = (tot.input_tokens || 0) - (prev.input_tokens || 0);
       const dCached = (tot.cached_input_tokens || 0) - (prev.cached_input_tokens || 0);
@@ -198,6 +200,8 @@ function codexProvider(cfg) {
         o: Math.max(0, dOut),
         cr: Math.max(0, dCached),
         cw: Math.max(0, dCw),
+        ctx: lastIn > 0 ? lastIn : undefined,
+        ctxMax: p.info?.model_context_window || undefined,
       });
     },
     extra(rec, extras) {
@@ -206,6 +210,14 @@ function codexProvider(cfg) {
       if (r && (!extras.codexRate || extras.codexRate.t < r.t)) extras.codexRate = r;
     },
     catalog(extras) {
+      // 读取 ~/.claude/settings.json 里的 autoCompactWindow（若有）供上下文上限参考
+      try {
+        const sf = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json');
+        if (fs.existsSync(sf)) {
+          const j = JSON.parse(fs.readFileSync(sf, 'utf8'));
+          if (j.modelSettings) extras.claudeModelSettings = j.modelSettings;
+        }
+      } catch (_) {}
       // 读取 Codex 桌面版 sqlite/codex.db 的 local_thread_catalog，补齐云端/桌面交互对话会话
       const dbFile = path.join(home, 'sqlite', 'codex.db');
       if (!fs.existsSync(dbFile)) return;

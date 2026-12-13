@@ -12,6 +12,24 @@ const PROVIDERS = {
 };
 const RUNNING_MS = 3 * 60000;
 
+function contextLimit(provider, model, extras) {
+  const m = String(model || '').toLowerCase();
+  if (provider === 'claude') {
+    const ms = extras?.claudeModelSettings || {};
+    for (const [k, v] of Object.entries(ms)) {
+      if (v?.autoCompactWindow && m.includes(k.toLowerCase())) return v.autoCompactWindow;
+    }
+    if (/opus-5|sonnet-5/.test(m)) return 1000000;
+    return 200000;
+  }
+  if (provider === 'codex') {
+    if (/gpt-6/.test(m)) return 475000;
+    return 272000;
+  }
+  // Gemini / Antigravity
+  return 1000000;
+}
+
 function prettyModel(m) {
   m = String(m || '');
   const c = m.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/);
@@ -106,6 +124,11 @@ function buildSnapshot(raw, cfg, quota = {}) {
     }
     s.lastTs = e.t;
     s.model = e.m;
+    const ctxUsed = e.ctx > 0 ? e.ctx : e.i + e.cr + (e.cw || 0);
+    if (ctxUsed > 0) {
+      s.ctxUsed = ctxUsed;
+      s.ctxMax = e.ctxMax || contextLimit(e.p, e.m, extras);
+    }
     add(s.total, e);
     if (e.t >= dayStart) add(s.today, e);
   }
@@ -316,6 +339,19 @@ function buildSnapshot(raw, cfg, quota = {}) {
       pool.sort((a, b) => b.lastAt - a.lastAt);
       if (pool.length) cacheTtl = pool[0];
     }
+    // 当前活跃会话的上下文占用（优先取最近有本地 token 记录的非后台会话）
+    const ctxPool = provSess.filter((s) => s.ctxUsed > 0 && !s.background);
+    const ctxSrc = ctxPool[0] || provSess.find((s) => s.ctxUsed > 0) || null;
+    const context = ctxSrc
+      ? {
+          used: ctxSrc.ctxUsed,
+          limit: ctxSrc.ctxMax || contextLimit(id, ctxSrc.model, extras),
+          pct: Math.min(100, (ctxSrc.ctxUsed / (ctxSrc.ctxMax || contextLimit(id, ctxSrc.model, extras))) * 100),
+          model: ctxSrc.modelLabel,
+          title: ctxSrc.title,
+          lastTs: ctxSrc.lastTs,
+        }
+      : null;
     providers[id] = {
       id,
       ...PROVIDERS[id],
@@ -325,6 +361,7 @@ function buildSnapshot(raw, cfg, quota = {}) {
       fiveHour: five,
       week: wk,
       cacheTtl,
+      context,
       today: { ...today, hit: hitRate(today) },
       week7: { ...week, hit: hitRate(week) },
       models: Object.values(models).sort((a, b) => b.tok - a.tok),
@@ -456,6 +493,8 @@ function slim(s) {
     hit: hitRate(s.total),
     todayTok: s.today.tok,
     calls: s.total.n,
+    ctxUsed: s.ctxUsed || 0,
+    ctxMax: s.ctxMax || 0,
   };
 }
 
