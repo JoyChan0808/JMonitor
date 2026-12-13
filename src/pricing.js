@@ -10,8 +10,10 @@ const DEFAULT_PRICING = [
   { match: 'haiku-5', label: 'Haiku 5.5', input: 0.1, output: 0.5, cacheRead: 0.01, cacheReadQuota: 0.006, cacheWrite: 0.125 },
   { match: 'haiku', label: 'Haiku', input: 1, output: 5, cacheRead: 0.1, cacheReadQuota: 0.06, cacheWrite: 1.25 },
   { match: 'fable', label: 'Fable', input: 8, output: 40, cacheRead: 0.2, cacheReadQuota: 0.12, cacheWrite: 10 },
-  // OpenAI / Codex（估算价，可在配置中修改）
-  { match: 'gpt-6', label: 'GPT-6.x', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
+  // OpenAI / Codex（官方 API 价格；超 272K 上下文时输入/缓存 2×、输出 1.5×）
+  { match: 'gpt-6.3', label: 'GPT-6.3 Astra', input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, longCtx: 272000 },
+  { match: 'gpt-6.2', label: 'GPT-6.2 Sol', input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, longCtx: 272000 },
+  { match: 'gpt-6', label: 'GPT-6.x', input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, longCtx: 272000 },
   { match: 'gpt-5', label: 'GPT-5.x', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
   { match: 'gpt', label: 'GPT', input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
   // Gemini / Antigravity（按本机账本反推：Hydrogen 约 $1.5 / $7.5）
@@ -36,8 +38,14 @@ function makePricer(overrides) {
     const cw1 = Math.min(cw, ev.cw1 || 0);
     const cw5 = Math.max(0, cw - cw1);
     const cw1Price = p.cacheWrite1h !== undefined ? p.cacheWrite1h : p.input * 2;
+    const promptTok = ev.ctx > 0 ? ev.ctx : (ev.i || 0) + (ev.cr || 0) + cw;
+    const isLong = !!(p.longCtx && promptTok > p.longCtx);
+    const inMul = isLong ? 2 : 1;
+    const outMul = isLong ? 1.5 : 1;
     return (
-      (ev.i * p.input + ev.o * p.output + ev.cr * p.cacheRead + cw5 * p.cacheWrite + cw1 * cw1Price) / 1e6
+      ((ev.i * p.input + ev.cr * p.cacheRead + cw5 * p.cacheWrite + cw1 * cw1Price) * inMul +
+        ev.o * p.output * outMul) /
+      1e6
     );
   }
   // 订阅限额等值成本：使用 cacheReadQuota（若模型定义了限额专用缓存读权重）
