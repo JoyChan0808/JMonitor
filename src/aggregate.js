@@ -12,6 +12,20 @@ const PROVIDERS = {
 };
 const RUNNING_MS = 3 * 60000;
 
+function defaultCacheTtl(provider, model) {
+  const m = String(model || '').toLowerCase();
+  if (provider === 'codex') {
+    // OpenAI 官方 Responses API：GPT-5.6 / GPT-6.x 默认保底 30 分钟；旧模型内存缓存约 5-10 分钟
+    if (/gpt-6|gpt-5\.[6-9]|codex-auto/.test(m)) return { tier: '30m', ttlMs: 30 * 60000, note: 'OpenAI 官方保底 30 分钟（命中续期，超时后集群尽力保留）' };
+    return { tier: '10m', ttlMs: 10 * 60000, note: 'OpenAI 内存缓存约 5–10 分钟（命中续期）' };
+  }
+  if (provider === 'antigravity') {
+    // Google Gemini 4 隐式缓存：官方保底 5 分钟，超时后集群按负载尽力保留
+    return { tier: '5m', ttlMs: 5 * 60000, note: 'Gemini 4 隐式缓存官方保底 5 分钟（超时后集群尽力保留）' };
+  }
+  return { tier: '5m', ttlMs: 5 * 60000, note: 'Claude 5 分钟缓存 (ephemeral_5m)' };
+}
+
 function contextLimit(provider, model, extras) {
   const m = String(model || '').toLowerCase();
   if (provider === 'claude') {
@@ -128,6 +142,29 @@ function buildSnapshot(raw, cfg, quota = {}) {
     if (ctxUsed > 0) {
       s.ctxUsed = ctxUsed;
       s.ctxMax = e.ctxMax || contextLimit(e.p, e.m, extras);
+    }
+    // 跟踪每个会话的 Prompt 缓存过期时间
+    if (e.p === 'claude') {
+      if (e.cw1 > 0) {
+        s.cacheTier = '1h';
+        s.cacheTtlMs = 3600000;
+        s.cacheNote = 'Claude 1 小时缓存 (ephemeral_1h，命中续期)';
+      } else if (e.cw > 0) {
+        s.cacheTier = '5m';
+        s.cacheTtlMs = 300000;
+        s.cacheNote = 'Claude 5 分钟缓存 (ephemeral_5m，命中续期)';
+      } else if (!s.cacheTtlMs && e.cr > 0) {
+        s.cacheTier = '5m';
+        s.cacheTtlMs = 300000;
+        s.cacheNote = 'Claude 5 分钟缓存 (ephemeral_5m，命中续期)';
+      }
+      if (e.cw1 > 0 || e.cw > 0 || e.cr > 0) s.cacheExp = e.t + (s.cacheTtlMs || 300000);
+    } else if (e.cr > 0 || e.cw > 0 || e.i > 0) {
+      const def = defaultCacheTtl(e.p, e.m);
+      s.cacheTier = def.tier;
+      s.cacheTtlMs = def.ttlMs;
+      s.cacheNote = def.note;
+      s.cacheExp = e.t + def.ttlMs;
     }
     add(s.total, e);
     if (e.t >= dayStart) add(s.today, e);
@@ -311,34 +348,20 @@ function buildSnapshot(raw, cfg, quota = {}) {
       }
     }
     const provSess = sessList.filter((s) => s.provider === id);
-    let cacheTtl = null;
-    if (id === 'claude' && evs.length) {
-      // 按会话跟踪 prompt 缓存过期时间：自动区分 ephemeral_1h（60 分）与 ephemeral_5m（5 分），命中 cache_read 自动续期
-      const bySess = new Map();
-      for (const e of evs) {
-        if (!(e.cw1 > 0 || e.cw > 0 || e.cr > 0)) continue;
-        let st = bySess.get(e.s);
-        if (!st) {
-          const sm = sessMeta[e.s] || {};
-          st = { tier: '5m', ttlMs: 300000, lastAt: 0, expiresAt: 0, bg: !!sm.background, title: sm.title || '' };
-          bySess.set(e.s, st);
+    // 取各家最近活跃的非后台本地会话的缓存倒计时（优先未过期的）
+    const cachePool = provSess.filter((s) => s.cacheExp > 0 && !s.background);
+    const cacheFallback = cachePool.length ? cachePool : provSess.filter((s) => s.cacheExp > 0);
+    const cacheSrc = cacheFallback.find((s) => s.cacheExp > now) || cacheFallback[0] || null;
+    const cacheTtl = cacheSrc
+      ? {
+          tier: cacheSrc.cacheTier,
+          ttlMs: cacheSrc.cacheTtlMs,
+          note: cacheSrc.cacheNote,
+          lastAt: cacheSrc.lastTs,
+          expiresAt: cacheSrc.cacheExp,
+          title: cacheSrc.title,
         }
-        if (e.cw1 > 0) {
-          st.tier = '1h';
-          st.ttlMs = 3600000;
-        } else if (e.cw > 0) {
-          st.tier = '5m';
-          st.ttlMs = 300000;
-        }
-        st.lastAt = e.t;
-        st.expiresAt = e.t + st.ttlMs;
-      }
-      const all = [...bySess.values()];
-      const main = all.filter((x) => !x.bg);
-      const pool = main.length ? main : all;
-      pool.sort((a, b) => b.lastAt - a.lastAt);
-      if (pool.length) cacheTtl = pool[0];
-    }
+      : null;
     // 当前活跃会话的上下文占用（优先取最近有本地 token 记录的非后台会话）
     const ctxPool = provSess.filter((s) => s.ctxUsed > 0 && !s.background);
     const ctxSrc = ctxPool[0] || provSess.find((s) => s.ctxUsed > 0) || null;
@@ -495,6 +518,9 @@ function slim(s) {
     calls: s.total.n,
     ctxUsed: s.ctxUsed || 0,
     ctxMax: s.ctxMax || 0,
+    cacheExp: s.cacheExp || 0,
+    cacheTier: s.cacheTier || '',
+    cacheNote: s.cacheNote || '',
   };
 }
 

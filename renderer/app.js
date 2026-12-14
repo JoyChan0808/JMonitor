@@ -219,32 +219,36 @@ function renderOverview() {
   drawSpark($('#spark'), snap.totals.spark, '#3d8bff');
 }
 
-function cacheState(exp, warnMs, compact) {
+function cacheWarnMs(tier) {
+  return tier === '1h' || tier === '30m' ? 5 * 60000 : 60000;
+}
+function cacheState(exp, warnMs, compact, prefix = '缓存 ') {
   const rem = exp - Date.now();
-  if (rem <= 0) return { cls: 'expired', txt: compact ? '缓存失效' : '缓存已过期' };
+  if (rem <= 0) return { cls: 'expired', txt: compact ? '已过期' : '缓存已过期' };
   const s = Math.ceil(rem / 1000);
   const mm = Math.floor(s / 60);
   const ss = s % 60;
-  return { cls: rem <= warnMs ? 'hot' : '', txt: `缓存 ${pad(mm)}:${pad(ss)}` };
+  return { cls: rem <= warnMs ? 'hot' : '', txt: `${prefix}${pad(mm)}:${pad(ss)}` };
 }
 function cacheBadge(p, compact) {
   const c = p.cacheTtl;
   if (!c || !c.expiresAt) return '';
-  const warnMs = c.tier === '1h' ? 5 * 60000 : 60000;
-  const st = cacheState(c.expiresAt, warnMs, compact);
+  const warnMs = cacheWarnMs(c.tier);
+  const prefix = compact ? '' : '缓存 ';
+  const st = cacheState(c.expiresAt, warnMs, compact, prefix);
   const d = new Date(c.expiresAt);
   const expStr = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   const tip = [
-    '<b>Claude Prompt 缓存倒计时</b>',
-    `类型：${c.tier === '1h' ? '1 小时 (ephemeral_1h)' : '5 分钟 (ephemeral_5m)'}`,
+    `<b>${p.name} · Prompt 缓存倒计时</b>`,
+    c.note ? esc(c.note) : `档位：${esc(c.tier || '')}`,
     `过期时刻：${expStr}`,
     c.title ? `会话：${esc(c.title)}` : '',
   ].filter(Boolean).join('<br>');
-  return `<span class="cache-ttl ${st.cls}" data-cache-exp="${c.expiresAt}" data-cache-warn="${warnMs}" data-cache-compact="${compact ? 1 : 0}" data-tip="${esc(tip)}">${st.txt}</span>`;
+  return `<span class="cache-ttl ${st.cls}" data-cache-exp="${c.expiresAt}" data-cache-warn="${warnMs}" data-cache-compact="${compact ? 1 : 0}" data-cache-prefix="${prefix}" data-tip="${esc(tip)}">${st.txt}</span>`;
 }
 function tickCacheTtl() {
-  $$('.cache-ttl[data-cache-exp]').forEach((el) => {
-    const st = cacheState(+el.dataset.cacheExp, +el.dataset.cacheWarn, el.dataset.cacheCompact === '1');
+  $$('[data-cache-exp]').forEach((el) => {
+    const st = cacheState(+el.dataset.cacheExp, +el.dataset.cacheWarn, el.dataset.cacheCompact === '1', el.dataset.cachePrefix ?? '缓存 ');
     el.textContent = st.txt;
     el.classList.toggle('hot', st.cls === 'hot');
     el.classList.toggle('expired', st.cls === 'expired');
@@ -317,11 +321,23 @@ function sessRow(s) {
     : `调用 ${s.calls} 次 · 缓存命中 ${Math.round(s.hit * 100)}%<br>${fmtTok(s.tok)} tokens · ${money(s.cost)}`;
   const ctxPct = s.ctxUsed && s.ctxMax ? Math.min(100, Math.round((s.ctxUsed / s.ctxMax) * 100)) : null;
   const ctxCls = ctxPct == null ? '' : ctxPct >= 85 ? 'hot' : ctxPct >= 70 ? 'warn' : '';
-  const ctxInline = ctxPct != null ? ` · <i class="sctx ${ctxCls}">上下文 ${fmtK(s.ctxUsed)} (${ctxPct}%)</i>` : '';
+  const ctxInline = ctxPct != null ? ` · <i class="sctx ${ctxCls}">上 ${fmtK(s.ctxUsed)}(${ctxPct}%)</i>` : '';
+  const hitPct = !noLocalTok ? Math.round((s.hit || 0) * 100) : null;
+  const hitInline = hitPct != null ? ` · <i class="shit">缓 ${hitPct}%</i>` : '';
+  let ttlInline = '';
+  let ttlTip = '';
+  if (s.cacheExp) {
+    const warnMs = cacheWarnMs(s.cacheTier);
+    const st = cacheState(s.cacheExp, warnMs, true, '');
+    const d = new Date(s.cacheExp);
+    const expStr = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    ttlInline = ` · <i class="scache ${st.cls}" data-cache-exp="${s.cacheExp}" data-cache-warn="${warnMs}" data-cache-compact="1" data-cache-prefix="">${st.txt}</i>`;
+    ttlTip = `<br>缓存保底：${esc(s.cacheNote || s.cacheTier)} · 至 ${expStr}`;
+  }
   const ctxLine = ctxPct != null ? `<br>上下文：${fmtK(s.ctxUsed)} / ${fmtK(s.ctxMax)}（${ctxPct}%）` : '';
-  const tip = `<b>${esc(s.title)}</b><br>${NAMES[s.provider]} · ${esc(s.modelLabel)}${s.kind ? ' · ' + esc(s.kind) : ''}<br>项目：${esc(s.project || '—')}<br>开始 ${dateLabel(s.firstTs)} · 时长 ${dur(s.lastTs - s.firstTs)}<br>${statLine}${ctxLine}`;
+  const tip = `<b>${esc(s.title)}</b><br>${NAMES[s.provider]} · ${esc(s.modelLabel)}${s.kind ? ' · ' + esc(s.kind) : ''}<br>项目：${esc(s.project || '—')}<br>开始 ${dateLabel(s.firstTs)} · 时长 ${dur(s.lastTs - s.firstTs)}<br>${statLine}${ctxLine}${ttlTip}`;
   return `<div class="srow" data-tip="${esc(tip)}">${img(s.provider, 'ic')}
-    <div class="t"><div>${esc(s.title)}</div><span>${esc(s.modelLabel)} · ${s.running ? '<em>进行中</em>' : when(s.lastTs)}${s.background ? ' · 后台' : ''}${ctxInline}</span></div>
+    <div class="t"><div>${esc(s.title)}</div><span>${esc(s.modelLabel)} · ${s.running ? '<em>进行中</em>' : when(s.lastTs)}${s.background ? ' · 后台' : ''}${ctxInline}${hitInline}${ttlInline}</span></div>
     <b>${noLocalTok ? '云端' : fmtTok(s.tok)}</b></div>`;
 }
 function renderSessions() {
